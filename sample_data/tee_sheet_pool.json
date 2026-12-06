@@ -3,9 +3,26 @@
   "now_ts": 1733382000,
   "sheet_slots": 8,
   "relevant_tee_ids": ["tee_01", "tee_04", "tee_06", "tee_08"],
+  "course_timezone": "Asia/Shanghai",
+  "course_loop_topology": {
+    "north_18": ["fw_north_01", "fw_north_02", "fw_north_03", "fw_north_04", "fw_north_05", "fw_north_06", "fw_north_07", "fw_north_08", "fw_north_09", "fw_north_10", "fw_north_11", "fw_north_12", "fw_north_13", "fw_north_14", "fw_north_15", "fw_north_16", "fw_north_17", "fw_north_18"],
+    "south_9": ["fw_south_01", "fw_south_02", "fw_south_03", "fw_south_04", "fw_south_05", "fw_south_06", "fw_south_07", "fw_south_08", "fw_south_09"],
+    "east_links": ["fw_east_01", "fw_east_02", "fw_east_03", "fw_east_04", "fw_east_05", "fw_east_06", "fw_east_07", "fw_east_08", "fw_east_09", "fw_east_10", "fw_east_11", "fw_east_12", "fw_east_13", "fw_east_14", "fw_east_15", "fw_east_16", "fw_east_17", "fw_east_18"],
+    "west_exec": ["fw_west_01", "fw_west_02", "fw_west_03", "fw_west_04", "fw_west_05", "fw_west_06", "fw_west_07", "fw_west_08", "fw_west_09"]
+  },
   "maintenance_windows": [
-    {"label": "dew_mow_north", "start_ts": 1733382000, "end_ts": 1733385600},
-    {"label": "aerify_east", "start_ts": 1733400000, "end_ts": 1733403600}
+    {
+      "label": "dew_mow_north",
+      "start_ts": 1733382000,
+      "end_ts": 1733385600,
+      "closed_fairways": ["fw_north_01", "fw_north_09", "fw_north_18"]
+    },
+    {
+      "label": "aerify_east",
+      "start_ts": 1733400000,
+      "end_ts": 1733403600,
+      "closed_fairways": ["fw_east_05", "fw_east_12"]
+    }
   ],
   "tee_slots": [
     {

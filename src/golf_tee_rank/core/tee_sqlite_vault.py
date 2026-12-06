@@ -16,6 +16,10 @@ class VersionConflictFault(GolfTeeFault):
     """Raised when optimistic epoch check rejects a stale config mutation."""
 
 
+class SheetGenerationConflictFault(GolfTeeFault):
+    """Raised when a sheet_id is regenerated under a different epoch/request payload."""
+
+
 class CorruptTeeSlotFault(GolfTeeFault):
     """Raised when incoming tee slot records contain malformed or non-finite values."""
 
@@ -94,6 +98,22 @@ class TeeVaultStore:
                     summary_json TEXT NOT NULL,
                     ordered_tees_json TEXT NOT NULL,
                     recorded_ts INTEGER NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tee_sheet_generation_snapshots (
+                    sheet_id TEXT PRIMARY KEY,
+                    course_id TEXT NOT NULL,
+                    epoch_num INTEGER NOT NULL,
+                    config_hash TEXT NOT NULL,
+                    request_hash TEXT NOT NULL,
+                    generation_status TEXT NOT NULL,
+                    result_json TEXT,
+                    ledger_seq INTEGER,
+                    created_ts INTEGER NOT NULL,
+                    updated_ts INTEGER NOT NULL
                 );
                 """
             )

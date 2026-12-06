@@ -15,7 +15,7 @@
 | 子系统 | 核心职责 | 调用入口 | 关键源码 | 对应测试 |
 | --- | --- | --- | --- | --- |
 | 球道效用打分与校准 | 逐时段效用内核、稳定 Softmax、温度 ECE 校准与 Mahalanobis OOD 拦截 | 模块门面 `service.py` | `src/golf_tee_rank/fairway_utility_scorer/contracts.py` `src/golf_tee_rank/fairway_utility_scorer/utility_kernel.py` `src/golf_tee_rank/fairway_utility_scorer/service.py` | `tests/test_fairway_utility_scorer.py` |
-| 露水与维护窗口衰减 | 半开区间 `[start_ts, end_ts)` 草坪维护黑窗判定与黄金时段指数衰减 | 模块门面 `service.py` | `src/golf_tee_rank/dew_window_decay/contracts.py` `src/golf_tee_rank/dew_window_decay/turf_window.py` `src/golf_tee_rank/dew_window_decay/service.py` | `tests/test_dew_window_decay.py` |
+| 露水与维护窗口衰减 | 半开区间 `[start_ts, end_ts)` 草坪维护黑窗判定、按球道/环线拓扑裁定封禁范围与黄金时段当地时刻指数衰减 | 模块门面 `service.py` | `src/golf_tee_rank/dew_window_decay/contracts.py` `src/golf_tee_rank/dew_window_decay/loop_closure.py` `src/golf_tee_rank/dew_window_decay/turf_window.py` `src/golf_tee_rank/dew_window_decay/service.py` | `tests/test_dew_window_decay.py` `tests/test_loop_closure_and_timezone.py` |
 | 果岭开放规则仲裁 | 过滤霜冻/满员/维护阻塞时段，按显式规则权重执行确定性冲突仲裁 | 模块门面 `service.py` | `src/golf_tee_rank/green_open_reranker/contracts.py` `src/golf_tee_rank/green_open_reranker/open_slot_arbiter.py` `src/golf_tee_rank/green_open_reranker/service.py` | `tests/test_green_open_reranker.py` |
 | 球道难度滑动分散 | 对锦标赛/度假村/短洞难度等级做滑动窗惩罚，分散同难度聚集 | 模块门面 `service.py` | `src/golf_tee_rank/par_tier_spread/contracts.py` `src/golf_tee_rank/par_tier_spread/difficulty_spread.py` `src/golf_tee_rank/par_tier_spread/service.py` | `tests/test_par_tier_spread.py` |
 | 开球块配额守恒分配 | 采用精确 `Fraction` 最大余额法分配早/午/黄昏开球块槽位 | 模块门面 `service.py` | `src/golf_tee_rank/tee_cap_allocator/contracts.py` `src/golf_tee_rank/tee_cap_allocator/hamilton_tee_quota.py` `src/golf_tee_rank/tee_cap_allocator/service.py` | `tests/test_tee_cap_allocator.py` |
@@ -36,12 +36,18 @@
 | 置信度校准与分布外拒识 (M1) | 分布外异常特征球道时段获得高置信度放行；常见误区：未校准 Sigmoid 直接把异常极值输出为 `0.999` | 计算 Mahalanobis z-半径 `ood_distance` 拦截超限样本并截断概率 | `src/golf_tee_rank/fairway_utility_scorer/utility_kernel.py:74` | `tests/test_fairway_utility_scorer.py::TestFairwayUtilityScorer::test_mahalanobis_ood_radius_blocks_extreme_feature_outlier` |
 | 单条与拼批推理结果一致性 (M1) | `batch=1` 单独评估与 `batch=N` 混入异常值结果不一致；常见误区：使用批内统计归一化导致单条分数随同批数据改变 | 逐条独立内核计算，严禁跨样本批统计量耦合 | `src/golf_tee_rank/fairway_utility_scorer/utility_kernel.py:74` | `tests/test_fairway_utility_scorer.py::TestFairwayUtilityScorer::test_batch_one_vs_batch_n_utility_invariance` |
 | 版本与参数变更缓存自动失效 (M6) | 发布新策略世代后下游继续复用旧缓存结果；常见误区：只改数据库参数而未失效下游衰减/分散/配额缓存 | 发布/回滚更新 SHA-256 `config_hash` 并触发 M2/M4/M5 缓存失效回调 | `src/golf_tee_rank/course_rank_versioner/epoch_registry.py:86` | `tests/test_course_rank_versioner.py::TestCourseRankVersioner::test_rollout_and_revert_broadcast_config_hash_invalidation` |
+| 养护封禁按环线完整性裁定 (M2) | 北场十八洞露水清扫/东场打孔时，整场停售会让南场九洞闲置，只封施工球道又会让须穿过封闭洞的环线混入可售结果；常见误区：无条件整场封禁或按单球道放行 | 维护窗口声明封闭球道，`LoopClosureResolver` 经环线拓扑求交，仅封禁无法完整打完的环线并输出 `closure_basis`；无范围窗口保留整场封禁 | `src/golf_tee_rank/dew_window_decay/loop_closure.py:14` | `tests/test_loop_closure_and_timezone.py::TestLoopClosureResolver::test_north_dew_sweep_closes_north_loop_but_keeps_south_and_east_sellable` |
+| 黄金时段当地时刻核算 (M2) | 跨时区球场沿用统一 UTC 小时会误抬/漏抬早场黄金时段权重；常见误区：直接 `datetime.utcfromtimestamp` 取小时 | 以 `ZoneInfo(course_timezone)` 换算当地墙钟小时再判定黄金带，回传 `local_hour`/`prime_band_local`，非法时区拒绝入库 | `src/golf_tee_rank/dew_window_decay/turf_window.py:20` | `tests/test_loop_closure_and_timezone.py::TestLocalTimezonePrimeBand::test_utc_sees_prime_band_but_shanghai_does_not` |
+| 同表生成幂等与换代隔离 (M6/M7) | 并发换代期间旧策略生成的表被追加新可售结果，或同表重试产生重复排位/账本行；常见误区：只在应用层判内存、无持久化幂等键 | SQLite 表以 `sheet_id` 为幂等键，`BEGIN IMMEDIATE` 预留+完成两阶段，同请求回放原结果，跨世代/漂移请求抛 `SheetGenerationConflictFault`（HTTP 409） | `src/golf_tee_rank/golf_rerank_ledger/sheet_generation_store.py:22` | `tests/test_sheet_generation_idempotency.py` `tests/test_end_to_end.py::TestEndToEndGolfTeeRank::test_same_sheet_under_new_epoch_is_rejected_not_appended` |
 
 ## 4. 核心不变式与一致性约束
 
 - 配额守恒：任意非负槽位数 `sheet_slots` 均严格满足 `assigned_total == total_sheet_slots`。
 - 批不变性：`score_single_tee` 与 `score_tee_batch` 在混入 OOD 异常样本时输出误差 `< 1e-9`。
 - 跨模块失效：`course_rank_versioner` 每次发布或回滚后，`dew_window_decay`、`par_tier_spread`、`tee_cap_allocator` 失效计数器同步递增并在 `golf_rerank_ledger` 落账。
+- 环线封禁最小化：任一可售时段所在环线不得途经窗口内封闭球道；未途经封闭球道的环线必须保持可售，封禁依据随 `closure_basis` 可追溯。
+- 当地时刻一致：黄金时段判定只使用球场当地墙钟小时，相同时刻在不同 `course_timezone` 下允许得到不同的 `prime_band_local`。
+- 单表权威生成：每个 `sheet_id` 至多一条完成态生成快照；同请求重试返回同一 `ledger_seq` 与同一排位，不新增账本行；跨世代/漂移请求以 409 拒绝且原结果保持权威。
 
 ## 5. 运行边界与非目标范围
 

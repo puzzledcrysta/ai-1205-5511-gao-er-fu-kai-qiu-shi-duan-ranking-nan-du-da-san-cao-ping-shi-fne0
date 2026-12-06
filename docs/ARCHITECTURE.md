@@ -9,12 +9,12 @@
 | 子系统 | 核心职责 | 核心源码 | 单元测试 |
 | --- | --- | --- | --- |
 | 球道效用打分与校准 | 球道效用打分与校准；逐时段效用内核、稳定 Softmax、温度 ECE 校准与 Mahalanobis OOD 拦截 | `src/golf_tee_rank/fairway_utility_scorer/contracts.py` `src/golf_tee_rank/fairway_utility_scorer/utility_kernel.py` `src/golf_tee_rank/fairway_utility_scorer/service.py` | `tests/test_fairway_utility_scorer.py` |
-| 露水与维护窗口衰减 | 露水与维护窗口衰减；半开区间 `[start_ts, end_ts)` 草坪维护黑窗判定与黄金时段指数衰减 | `src/golf_tee_rank/dew_window_decay/contracts.py` `src/golf_tee_rank/dew_window_decay/turf_window.py` `src/golf_tee_rank/dew_window_decay/service.py` | `tests/test_dew_window_decay.py` |
+| 露水与维护窗口衰减 | 露水与维护窗口衰减；半开区间 `[start_ts, end_ts)` 草坪维护黑窗判定、环线拓扑封禁裁定与黄金时段当地时刻指数衰减 | `src/golf_tee_rank/dew_window_decay/contracts.py` `src/golf_tee_rank/dew_window_decay/loop_closure.py` `src/golf_tee_rank/dew_window_decay/turf_window.py` `src/golf_tee_rank/dew_window_decay/service.py` | `tests/test_dew_window_decay.py` `tests/test_loop_closure_and_timezone.py` |
 | 果岭开放规则仲裁 | 果岭开放规则仲裁；过滤霜冻/满员/维护阻塞时段，按显式规则权重执行确定性冲突仲裁 | `src/golf_tee_rank/green_open_reranker/contracts.py` `src/golf_tee_rank/green_open_reranker/open_slot_arbiter.py` `src/golf_tee_rank/green_open_reranker/service.py` | `tests/test_green_open_reranker.py` |
 | 球道难度滑动分散 | 球道难度滑动分散；对锦标赛/度假村/短洞难度等级做滑动窗惩罚，分散同难度聚集 | `src/golf_tee_rank/par_tier_spread/contracts.py` `src/golf_tee_rank/par_tier_spread/difficulty_spread.py` `src/golf_tee_rank/par_tier_spread/service.py` | `tests/test_par_tier_spread.py` |
 | 开球块配额守恒分配 | 开球块配额守恒分配；采用精确 `Fraction` 最大余额法分配早/午/黄昏开球块槽位 | `src/golf_tee_rank/tee_cap_allocator/contracts.py` `src/golf_tee_rank/tee_cap_allocator/hamilton_tee_quota.py` `src/golf_tee_rank/tee_cap_allocator/service.py` | `tests/test_tee_cap_allocator.py` |
 | 球场策略世代版本库 | 球场策略世代版本库；SQLite WAL 乐观锁发布/回滚世代，计算 `config_hash` 并广播缓存失效 | `src/golf_tee_rank/course_rank_versioner/contracts.py` `src/golf_tee_rank/course_rank_versioner/epoch_registry.py` `src/golf_tee_rank/course_rank_versioner/service.py` | `tests/test_course_rank_versioner.py` |
-| 开球重排评估账本 | 开球重排评估账本；统计 NDCG@K、MRR 与难度熵，防护空开放/零标签除零边界并持久化账本 | `src/golf_tee_rank/golf_rerank_ledger/contracts.py` `src/golf_tee_rank/golf_rerank_ledger/tee_eval_metrics.py` `src/golf_tee_rank/golf_rerank_ledger/service.py` | `tests/test_golf_rerank_ledger.py` |
+| 开球重排评估账本 | 开球重排评估账本；统计 NDCG@K、MRR 与难度熵，防护空开放/零标签除零边界、持久化账本并以 `sheet_id` 幂等键保证单表权威生成 | `src/golf_tee_rank/golf_rerank_ledger/contracts.py` `src/golf_tee_rank/golf_rerank_ledger/tee_eval_metrics.py` `src/golf_tee_rank/golf_rerank_ledger/sheet_generation_store.py` `src/golf_tee_rank/golf_rerank_ledger/service.py` | `tests/test_golf_rerank_ledger.py` `tests/test_sheet_generation_idempotency.py` |
 
 ## 关键工程约束与不变量
 
@@ -28,3 +28,6 @@
 | INV-06 | M1：分布外异常特征球道时段获得高置信度放行：计算 Mahalanobis z-半径 `ood_distance` 拦截超限样本并截断概率 | `src/golf_tee_rank/fairway_utility_scorer/utility_kernel.py:74` | `tests/test_fairway_utility_scorer.py::TestFairwayUtilityScorer::test_mahalanobis_ood_radius_blocks_extreme_feature_outlier` |
 | INV-07 | M1：`batch=1` 单独评估与 `batch=N` 混入异常值结果不一致：逐条独立内核计算，严禁跨样本批统计量耦合 | `src/golf_tee_rank/fairway_utility_scorer/utility_kernel.py:74` | `tests/test_fairway_utility_scorer.py::TestFairwayUtilityScorer::test_batch_one_vs_batch_n_utility_invariance` |
 | INV-08 | M6：发布新策略世代后下游继续复用旧缓存结果：发布/回滚更新 SHA-256 `config_hash` 并触发 M2/M4/M5 缓存失效回调 | `src/golf_tee_rank/course_rank_versioner/epoch_registry.py:86` | `tests/test_course_rank_versioner.py::TestCourseRankVersioner::test_rollout_and_revert_broadcast_config_hash_invalidation` |
+| INV-09 | M2：北场清扫/东场打孔的封禁范围：维护窗口声明封闭球道，`LoopClosureResolver` 经环线拓扑求交仅封禁无法完整打完的环线，南场九洞等未受影响环线保持可售，依据写入 `closure_basis` | `src/golf_tee_rank/dew_window_decay/loop_closure.py:14` | `tests/test_loop_closure_and_timezone.py::TestLoopClosureResolver` |
+| INV-10 | M2：黄金时段加成按球场当地时刻核算：`ZoneInfo(course_timezone)` 换算墙钟小时后判定黄金带，禁止沿用统一 UTC 小时 | `src/golf_tee_rank/dew_window_decay/turf_window.py:20` | `tests/test_loop_closure_and_timezone.py::TestLocalTimezonePrimeBand` |
+| INV-11 | M6/M7：并发换代期间同表幂等：`tee_sheet_generation_snapshots` 以 `sheet_id` 为键，同请求重试回放原结果不新增排位/账本行，跨世代或请求漂移抛 `SheetGenerationConflictFault`（HTTP 409） | `src/golf_tee_rank/golf_rerank_ledger/sheet_generation_store.py:22` | `tests/test_sheet_generation_idempotency.py` |

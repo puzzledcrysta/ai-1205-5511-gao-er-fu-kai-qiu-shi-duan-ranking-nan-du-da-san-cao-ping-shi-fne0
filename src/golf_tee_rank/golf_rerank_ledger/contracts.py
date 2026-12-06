@@ -30,3 +30,17 @@ class TeeLedgerEntry:
     summary: dict[str, object]
     ordered_tees: list[str]
     recorded_ts: int
+
+
+@dataclass(frozen=True)
+class SheetGenerationSnapshot:
+    sheet_id: str
+    course_id: str
+    epoch_num: int
+    config_hash: str
+    request_hash: str
+    generation_status: str
+    result: dict | None
+    ledger_seq: int | None
+    created_ts: int
+    updated_ts: int

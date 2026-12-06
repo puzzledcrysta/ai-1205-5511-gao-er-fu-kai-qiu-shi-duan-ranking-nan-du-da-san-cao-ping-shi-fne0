@@ -35,6 +35,47 @@ class TestEndToEndGolfTeeRank(unittest.TestCase):
         closed_ids = [item["tee_id"] for item in out["closed_tees"]]
         self.assertIn("tee_05", closed_ids)
 
+    def test_same_sheet_retry_replays_original_result_without_new_rank_or_ledger_row(self) -> None:
+        first = self.coord.run_fixture("tee_sheet_pool.json")
+        ledger_before = self.coord.ledger.recent_entries(limit=20)
+        second = self.coord.run_fixture("tee_sheet_pool.json")
+        ledger_after = self.coord.ledger.recent_entries(limit=20)
+        self.assertFalse(first["idempotent_replay"])
+        self.assertTrue(second["idempotent_replay"])
+        self.assertEqual(second["ledger_seq"], first["ledger_seq"])
+        self.assertEqual(
+            [t["tee_id"] for t in second["ranked_tees"]],
+            [t["tee_id"] for t in first["ranked_tees"]],
+        )
+        self.assertEqual(len(ledger_after), len(ledger_before))
+
+    def test_scoped_maintenance_keeps_unaffected_loops_sellable_and_documents_basis(self) -> None:
+        out = self.coord.run_fixture("tee_sheet_pool.json")
+        # East aerification only closes the east_links loop; north/south/west remain sellable.
+        closed = {item["tee_id"]: item for item in out["closed_tees"]}
+        self.assertEqual(set(closed), {"tee_05"})
+        self.assertEqual(closed["tee_05"]["course_loop"], "east_links")
+        self.assertEqual(closed["tee_05"]["blackout_label"], "aerify_east")
+        self.assertEqual(closed["tee_05"]["blocking_loops"], ["east_links"])
+        ranked_loops = {t["course_loop"] for t in out["ranked_tees"]}
+        self.assertIn("south_9", ranked_loops)
+        self.assertIn("north_18", ranked_loops)
+        closures = {c["label"]: c for c in out["closure_basis"]["window_closures"]}
+        self.assertEqual(closures["aerify_east"]["affected_loops"], ["east_links"])
+        self.assertEqual(closures["dew_mow_north"]["affected_loops"], ["north_18"])
+        self.assertFalse(closures["aerify_east"]["course_wide"])
+
+    def test_golden_hour_lift_uses_course_local_wall_time(self) -> None:
+        out = self.coord.run_fixture("tee_sheet_pool.json")
+        self.assertEqual(out["timezone_basis"]["course_timezone"], "Asia/Shanghai")
+        all_tees = {t["tee_id"]: t for t in out["ranked_tees"]}
+        all_tees.update({t["tee_id"]: t for t in out["closed_tees"]})
+        # 1733385600 is 08:00 UTC -> 16:00 Shanghai, outside the local [7, 11) prime band.
+        self.assertEqual(all_tees["tee_01"]["local_hour"], 16)
+        self.assertFalse(any(t["prime_band_local"] for t in out["ranked_tees"] if t["tee_id"] == "tee_01"))
+        for tee in out["ranked_tees"]:
+            self.assertGreaterEqual(tee["local_hour"], 0)
+
     def test_epoch_rollout_invalidates_three_downstream_caches_and_updates_ledger(self) -> None:
         # epoch update changes config_hash and invalidates dew_decay, par_spread, tee_allocator caches
         e1 = self.coord.run_fixture("tee_sheet_pool.json")
@@ -50,7 +91,9 @@ class TestEndToEndGolfTeeRank(unittest.TestCase):
             expected_epoch=1,
             author_tag="e2e_test",
         )
-        e2 = self.coord.run_fixture("tee_sheet_pool.json")
+        sheet2 = load_json_dict(locate_samples_folder() / "tee_sheet_pool.json")
+        sheet2["sheet_id"] = "sheet-pebble-morning-01-epoch2"
+        e2 = self.coord.rerank_tee_sheet(sheet2)
         self.assertEqual(e2["epoch_num"], 2)
         self.assertEqual(e2["config_hash"], new_spec.config_hash)
         self.assertNotEqual(e1["config_hash"], e2["config_hash"])
@@ -58,6 +101,25 @@ class TestEndToEndGolfTeeRank(unittest.TestCase):
             self.assertGreater(e2["cache_invalidations"][key], inv_before[key])
         entries = self.coord.ledger.recent_entries(limit=5)
         self.assertEqual(entries[0].config_hash, new_spec.config_hash)
+
+    def test_same_sheet_under_new_epoch_is_rejected_not_appended(self) -> None:
+        from golf_tee_rank.core.tee_sqlite_vault import SheetGenerationConflictFault
+
+        self.coord.run_fixture("tee_sheet_pool.json")
+        self.coord.versioner.rollout_epoch(
+            course_id="pebble_ridge_links",
+            patch={"softmax_temperature": 1.6},
+            expected_epoch=1,
+            author_tag="crossover_guard",
+        )
+        with self.assertRaises(SheetGenerationConflictFault):
+            self.coord.run_fixture("tee_sheet_pool.json")
+        # The original epoch-1 generation remains the single authoritative result.
+        snap = self.coord.ledger.load_generation("sheet-pebble-morning-01")
+        self.assertEqual(snap.epoch_num, 1)
+        self.assertEqual(snap.generation_status, "completed")
+        self.assertIsNotNone(snap.result)
+
 
     def test_degraded_tee_sheet_isolates_dew_window_frost_ood_and_empty_labels(self) -> None:
         out = self.coord.run_fixture("degraded_tee_sheet.json")

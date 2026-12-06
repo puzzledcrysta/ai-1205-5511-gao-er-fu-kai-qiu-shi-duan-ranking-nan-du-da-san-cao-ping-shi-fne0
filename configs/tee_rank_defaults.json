@@ -38,5 +38,6 @@
       "midday_flow": 0.35,
       "twilight_value": 0.20
     }
-  }
+  },
+  "course_timezone": "Asia/Shanghai"
 }

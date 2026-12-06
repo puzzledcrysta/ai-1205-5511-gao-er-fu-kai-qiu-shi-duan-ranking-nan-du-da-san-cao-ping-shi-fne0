@@ -4,6 +4,7 @@ import json
 import time
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from golf_tee_rank.core.tee_sqlite_vault import (
     CorruptTeeSlotFault,
@@ -30,6 +31,17 @@ class CourseEpochRegistry:
         self.snapshot_file = Path(snapshot_file)
 
     @staticmethod
+    def _normalize_timezone(raw: dict[str, Any]) -> str:
+        tz_name = str(raw.get("course_timezone", "UTC") or "UTC").strip() or "UTC"
+        if tz_name.upper() == "UTC":
+            return "UTC"
+        try:
+            ZoneInfo(tz_name)
+        except ZoneInfoNotFoundError as exc:
+            raise CorruptTeeSlotFault(f"Unknown course timezone '{tz_name}': {exc}") from exc
+        return tz_name
+
+    @staticmethod
     def validate_and_normalize(raw: dict[str, Any], course_id: str, epoch_num: int) -> dict[str, Any]:
         weights_obj = raw.get("utility_weights")
         if not isinstance(weights_obj, dict) or not weights_obj:
@@ -51,6 +63,7 @@ class CourseEpochRegistry:
             "green_rules": GreenRuleParams.parse(dict(raw.get("green_rules", {}))).as_dict(),
             "par_spread": ParSpreadParams.parse(dict(raw.get("par_spread", {}))).as_dict(),
             "tee_quotas": TeeQuotaParams.parse(dict(raw.get("tee_quotas", {}))).as_dict(),
+            "course_timezone": CourseEpochRegistry._normalize_timezone(raw),
         }
 
     @staticmethod
@@ -67,6 +80,7 @@ class CourseEpochRegistry:
             green_rules=GreenRuleParams.parse(doc["green_rules"]),
             par_spread=ParSpreadParams.parse(doc["par_spread"]),
             tee_quotas=TeeQuotaParams.parse(doc["tee_quotas"]),
+            course_timezone=str(doc.get("course_timezone", "UTC")),
         )
 
     def ensure_seeded(self, defaults: dict[str, Any], author_tag: str = "seed_boot") -> CourseEpochSpec:

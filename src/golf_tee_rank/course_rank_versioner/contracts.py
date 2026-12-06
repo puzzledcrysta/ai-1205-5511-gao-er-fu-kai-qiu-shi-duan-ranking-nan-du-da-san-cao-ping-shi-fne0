@@ -97,6 +97,8 @@ class CourseEpochSpec:
     green_rules: GreenRuleParams
     par_spread: ParSpreadParams
     tee_quotas: TeeQuotaParams
+    # IANA zone used to evaluate the local golden-hour band; defaults to UTC.
+    course_timezone: str = "UTC"
 
     def serialize(self) -> dict[str, Any]:
         return {
@@ -110,6 +112,7 @@ class CourseEpochSpec:
             "green_rules": self.green_rules.as_dict(),
             "par_spread": self.par_spread.as_dict(),
             "tee_quotas": self.tee_quotas.as_dict(),
+            "course_timezone": self.course_timezone,
         }
 
 

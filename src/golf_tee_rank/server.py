@@ -12,7 +12,11 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
 from golf_tee_rank import GolfTeeCoordinator, locate_defaults_json
-from golf_tee_rank.core.tee_sqlite_vault import CorruptTeeSlotFault, VersionConflictFault
+from golf_tee_rank.core.tee_sqlite_vault import (
+    CorruptTeeSlotFault,
+    SheetGenerationConflictFault,
+    VersionConflictFault,
+)
 
 
 EndpointFunc = Callable[["GolfApiRouter", dict[str, list[str]], dict[str, Any]], tuple[int, dict[str, Any]]]
@@ -144,7 +148,7 @@ class TeeHttpDispatcher(BaseHTTPRequestHandler):
                     body = parsed
             code, payload = self.server.router.invoke(method, parts.path, query, body)
             self._reply(code, payload)
-        except VersionConflictFault as exc:
+        except (VersionConflictFault, SheetGenerationConflictFault) as exc:
             self._reply(HTTPStatus.CONFLICT, {"error": "version_conflict", "detail": str(exc)})
         except (CorruptTeeSlotFault, ValueError, KeyError, json.JSONDecodeError) as exc:
             self._reply(HTTPStatus.BAD_REQUEST, {"error": "bad_request", "detail": str(exc)})

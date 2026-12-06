@@ -46,7 +46,9 @@ def _run_demo(coord: GolfTeeCoordinator) -> dict[str, Any]:
         expected_epoch=1,
         author_tag="cli_demo",
     )
-    epoch2 = coord.run_fixture("tee_sheet_pool.json")
+    sheet2 = load_json_dict(locate_samples_folder() / "tee_sheet_pool.json")
+    sheet2["sheet_id"] = "sheet-pebble-morning-01-epoch2"
+    epoch2 = coord.rerank_tee_sheet(sheet2)
     return {
         "mode": "demo",
         "wal_mode": coord.vault.query_journal_mode(),
